@@ -62,9 +62,9 @@ mmdebstrap --variant=buildd --keyring "$keyring_dir/usr/share/keyrings/debian-ar
 # (e.g. rust-src) from the chroot's apt resolver. Add an unrestricted line
 # so arch-all build dependencies resolve.
 chroot_tmp=$(mktemp -d)
-tar -xf "$chroot" -C "$chroot_tmp"
+tar -xf "$chroot" -C "$chroot_tmp" --exclude='./dev/*'
 echo "deb http://deb.debian.org/debian $suite main" >> "$chroot_tmp/etc/apt/sources.list"
-tar -cf "$chroot" -C "$chroot_tmp" .
+tar -cf "$chroot" -C "$chroot_tmp" --exclude='./dev/*' .
 rm -rf "$chroot_tmp"
 
 # Keep the chroot native; --arch would set BOTH build and host architectures.
