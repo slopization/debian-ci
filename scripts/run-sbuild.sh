@@ -58,6 +58,15 @@ dpkg-deb -x "$keyring_dir/keyring.deb" "$keyring_dir"
 mmdebstrap --variant=buildd --keyring "$keyring_dir/usr/share/keyrings/debian-archive-keyring.gpg" \
 	"$suite" "$chroot" http://deb.debian.org/debian
 
+# mmdebstrap writes "deb [arch=<native>]" which hides binary-all packages
+# (e.g. rust-src) from the chroot's apt resolver. Add an unrestricted line
+# so arch-all build dependencies resolve.
+chroot_tmp=$(mktemp -d)
+tar -xf "$chroot" -C "$chroot_tmp"
+echo "deb http://deb.debian.org/debian $suite main" >> "$chroot_tmp/etc/apt/sources.list"
+tar -cf "$chroot" -C "$chroot_tmp" .
+rm -rf "$chroot_tmp"
+
 # Keep the chroot native; --arch would set BOTH build and host architectures.
 # Cross builds default to arch-any only in sbuild. Explicit --arch-all also
 # produces the kernel's linux-source package in this same invocation (-b),
