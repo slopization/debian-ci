@@ -60,7 +60,7 @@ dpkg-deb -x "$keyring_dir/keyring.deb" "$keyring_dir"
 # arch list so arch-all and target-arch build dependencies (e.g. rust-src)
 # resolve inside the chroot.
 mmdebstrap --variant=buildd --keyring "$keyring_dir/usr/share/keyrings/debian-archive-keyring.gpg" \
-	--setup-hook="sed -i 's/\[arch=\([a-z0-9-]*\)\]/[arch=\1,$host_arch,all]/g' \"\$1/etc/apt/sources.list\"; printf 'APT::Architectures \"amd64 $host_arch\";\n' > \"\$1/etc/apt/apt.conf.d/01cross\"" \
+	--setup-hook="sed -i 's/\[arch=\([a-z0-9-]*\)\]/[arch=\1,$host_arch,all]/g' \"\$1/etc/apt/sources.list\"; printf 'APT::Architectures \"amd64 $host_arch all\";\n' > \"\$1/etc/apt/apt.conf.d/01cross\"" \
 	"$suite" "$chroot" http://deb.debian.org/debian
 
 # Keep the chroot native; --arch would set BOTH build and host architectures.
