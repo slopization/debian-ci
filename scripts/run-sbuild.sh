@@ -57,10 +57,10 @@ curl -fsSL "$index$package" -o "$keyring_dir/keyring.deb"
 dpkg-deb -x "$keyring_dir/keyring.deb" "$keyring_dir"
 # sbuild's apt resolver cannot map Architecture:all build dependencies
 # (e.g. rust-src) to the cross-build target arch. Extend the chroot's apt
-# sources to include the 'all' arch and pre-install rust-src via --include.
+# sources to include the 'all' arch and pre-install rust-src in the setup
+# hook so sbuild sees it as already installed.
 mmdebstrap --variant=buildd --keyring "$keyring_dir/usr/share/keyrings/debian-archive-keyring.gpg" \
-	--setup-hook="sed -i 's/\[arch=\([a-z0-9-]*\)\]/[arch=\1,all]/g' \"\$1/etc/apt/sources.list\"" \
-	--include=rust-src \
+	--setup-hook="sed -i 's/\[arch=\([a-z0-9-]*\)\]/[arch=\1,all]/g' \"\$1/etc/apt/sources.list\"; chroot \"\$1\" apt-get update -qq; chroot \"\$1\" apt-get install -y -qq rust-src" \
 	"$suite" "$chroot" http://deb.debian.org/debian
 
 # Keep the chroot native; --arch would set BOTH build and host architectures.
