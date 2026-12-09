@@ -55,12 +55,17 @@ package=$(curl -fsSL "$index" | grep -oE 'debian-archive-keyring_[^"<>]+_all\.de
 [[ -n "$package" ]] || die "cannot locate Debian archive keyring"
 curl -fsSL "$index$package" -o "$keyring_dir/keyring.deb"
 dpkg-deb -x "$keyring_dir/keyring.deb" "$keyring_dir"
-# The chroot is native (amd64) but sbuild cross-builds for $host_arch.
-# Add the target arch to APT::Architectures and extend the sources.list
-# arch list so arch-all and target-arch build dependencies (e.g. rust-src)
-# resolve inside the chroot.
+# sbuild's apt resolver cannot map Architecture:all build dependencies
+# (e.g. rust-src) to the cross-build target arch. Pre-install them in the
+# chroot via --include with a direct .deb download.
+rust_src_deb=$(curl -fsSL "http://deb.debian.org/debian/pool/main/r/rustc/" \
+	| grep -oE 'rust-src_[^"<>]+_all\.deb' | sort -uV | tail -n 1)
+[[ -n "$rust_src_deb" ]] || die "cannot locate rust-src package"
+curl -fsSL "http://deb.debian.org/debian/pool/main/r/rustc/$rust_src_deb" \
+	-o "$keyring_dir/rust-src.deb"
+
 mmdebstrap --variant=buildd --keyring "$keyring_dir/usr/share/keyrings/debian-archive-keyring.gpg" \
-	--setup-hook="sed -i 's/\[arch=\([a-z0-9-]*\)\]/[arch=\1,$host_arch,all]/g' \"\$1/etc/apt/sources.list\"; printf 'APT::Architectures \"amd64 $host_arch all\";\n' > \"\$1/etc/apt/apt.conf.d/01cross\"" \
+	--include="$keyring_dir/rust-src.deb" \
 	"$suite" "$chroot" http://deb.debian.org/debian
 
 # Keep the chroot native; --arch would set BOTH build and host architectures.
