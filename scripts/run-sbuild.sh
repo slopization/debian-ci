@@ -84,11 +84,16 @@ cat > "$hook_dir/setup10.sh" << HOOK
 #!/bin/sh
 set -e
 chroot_dir="\$1"
+echo "setup10: chroot_dir=\$chroot_dir" >&2
+echo "setup10: local_repo=$local_repo" >&2
+ls -la "$local_repo/" >&2
 # Copy the .deb into the chroot
 cp "$keyring_dir/rust-src.deb" "\$chroot_dir/rust-src.deb"
 # Copy the local apt repo into the chroot
 mkdir -p "\$chroot_dir/local-repo"
 cp "$local_repo"/* "\$chroot_dir/local-repo/"
+echo "setup10: copied files:" >&2
+ls -la "\$chroot_dir/local-repo/" >&2
 # Add the local repo to apt sources
 mkdir -p "\$chroot_dir/etc/apt/sources.list.d"
 echo "deb [trusted=yes] file:///local-repo ./" > "\$chroot_dir/etc/apt/sources.list.d/local.list"
