@@ -73,7 +73,8 @@ local_repo="$keyring_dir/local-repo"
 mkdir -p "$local_repo"
 cp "$keyring_dir/rust-src.deb" "$local_repo/"
 # Generate Packages file using dpkg-scanpackages (available on host)
-( cd "$local_repo" && dpkg-scanpackages . > Packages 2>/dev/null )
+( cd "$local_repo" && dpkg-scanpackages . > Packages )
+[[ -s "$local_repo/Packages" ]] || die "dpkg-scanpackages failed to create Packages file"
 gzip -kf "$local_repo/Packages"
 
 hook_dir=$(mktemp -d)
