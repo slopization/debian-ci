@@ -55,61 +55,18 @@ package=$(curl -fsSL "$index" | grep -oE 'debian-archive-keyring_[^"<>]+_all\.de
 [[ -n "$package" ]] || die "cannot locate Debian archive keyring"
 curl -fsSL "$index$package" -o "$keyring_dir/keyring.deb"
 dpkg-deb -x "$keyring_dir/keyring.deb" "$keyring_dir"
-# sbuild's apt resolver cannot map Architecture:all build dependencies
-# (e.g. rust-src) to the cross-build target arch. The chroot's apt sources
-# only fetch riscv64+amd64 Packages, never all. Fix: download rust-src.deb
-# pinned to the dist rustc version, copy it into the chroot via a setup
-# hook, and install it with chroot dpkg -i in a customize hook.
-rustc_ver=$(curl -fsSL "http://deb.debian.org/debian/dists/$suite/main/binary-amd64/Packages.gz" \
-	| gunzip | grep -A2 "^Package: rustc$" | grep "^Version:" | awk '{print $2}')
-[[ -n "$rustc_ver" ]] || die "cannot locate rustc version in $suite"
-rust_src_deb="rust-src_${rustc_ver}_all.deb"
-curl -fsSL "http://deb.debian.org/debian/pool/main/r/rustc/$rust_src_deb" \
-	-o "$keyring_dir/rust-src.deb"
-
-# Create a local apt repo on the host with rust-src.deb so sbuild's apt
-# resolver can find rust-src:riscv64 in the package lists.
-local_repo="$keyring_dir/local-repo"
-mkdir -p "$local_repo"
-cp "$keyring_dir/rust-src.deb" "$local_repo/"
-# Generate Packages file using dpkg-scanpackages (available on host)
-( cd "$local_repo" && dpkg-scanpackages . > Packages )
-[[ -s "$local_repo/Packages" ]] || die "dpkg-scanpackages failed to create Packages file"
-gzip -kf "$local_repo/Packages"
-
+# The chroot's apt only fetches riscv64+amd64 Packages, never all. Add
+# 'all' to APT::Architectures so apt can resolve Architecture:all deps
+# (e.g. rust-src:all) from the main repo.
 hook_dir=$(mktemp -d)
 chmod 755 "$hook_dir"
-# Setup hook: copy rust-src.deb + local repo into the chroot.
 cat > "$hook_dir/setup10.sh" << HOOK
 #!/bin/sh
 set -e
 chroot_dir="\$1"
-echo "setup10: chroot_dir=\$chroot_dir" >&2
-echo "setup10: local_repo=$local_repo" >&2
-ls -la "$local_repo/" >&2
-# Copy the .deb into the chroot
-cp "$keyring_dir/rust-src.deb" "\$chroot_dir/rust-src.deb"
-# Copy the local apt repo into the chroot
-mkdir -p "\$chroot_dir/local-repo"
-cp "$local_repo"/* "\$chroot_dir/local-repo/"
-echo "setup10: copied files:" >&2
-ls -la "\$chroot_dir/local-repo/" >&2
-# Add the local repo to apt sources
-mkdir -p "\$chroot_dir/etc/apt/sources.list.d"
-echo "deb [trusted=yes] file:///local-repo ./" > "\$chroot_dir/etc/apt/sources.list.d/local.list"
+echo 'APT::Architectures "amd64 riscv64 all";' > "\$chroot_dir/etc/apt/apt.conf.d/99arch-all"
 HOOK
 chmod 755 "$hook_dir/setup10.sh"
-# Customize hook: install rust-src inside the chroot (runs on host, after apt).
-cat > "$hook_dir/customize10.sh" << HOOK
-#!/bin/sh
-set -e
-chroot_dir="\$1"
-if [ -f "\$chroot_dir/rust-src.deb" ]; then
-	chroot "\$chroot_dir" dpkg -i /rust-src.deb
-	rm -f "\$chroot_dir/rust-src.deb"
-fi
-HOOK
-chmod 755 "$hook_dir/customize10.sh"
 
 mmdebstrap --variant=buildd --keyring "$keyring_dir/usr/share/keyrings/debian-archive-keyring.gpg" \
 	--hook-dir="$hook_dir" \
