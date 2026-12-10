@@ -56,11 +56,18 @@ package=$(curl -fsSL "$index" | grep -oE 'debian-archive-keyring_[^"<>]+_all\.de
 curl -fsSL "$index$package" -o "$keyring_dir/keyring.deb"
 dpkg-deb -x "$keyring_dir/keyring.deb" "$keyring_dir"
 # sbuild's apt resolver cannot map Architecture:all build dependencies
-# (e.g. rust-src) to the cross-build target arch. Extend the chroot's apt
-# sources to include the 'all' arch and pre-install rust-src in the setup
-# hook so sbuild sees it as already installed.
+# (e.g. rust-src) to the cross-build target arch. Download rust-src and
+# pre-install it in the chroot via --include with the file-mirror-automount
+# hook so the .deb path is accessible inside the chroot.
+rust_src_deb=$(curl -fsSL "http://deb.debian.org/debian/pool/main/r/rustc/" \
+	| grep -oE 'rust-src_[^"<>]+_all\.deb' | sort -uV | tail -n 1)
+[[ -n "$rust_src_deb" ]] || die "cannot locate rust-src package"
+curl -fsSL "http://deb.debian.org/debian/pool/main/r/rustc/$rust_src_deb" \
+	-o "$keyring_dir/rust-src.deb"
+
 mmdebstrap --variant=buildd --keyring "$keyring_dir/usr/share/keyrings/debian-archive-keyring.gpg" \
-	--setup-hook="sed -i 's/\[arch=\([a-z0-9-]*\)\]/[arch=\1,all]/g' \"\$1/etc/apt/sources.list\"; chroot \"\$1\" apt-get update -qq; chroot \"\$1\" apt-get install -y -qq rust-src" \
+	--hook-dir=/usr/share/mmdebstrap/hooks/file-mirror-automount \
+	--include="$keyring_dir/rust-src.deb" \
 	"$suite" "$chroot" http://deb.debian.org/debian
 
 # Keep the chroot native; --arch would set BOTH build and host architectures.
