@@ -67,14 +67,30 @@ rust_src_deb="rust-src_${rustc_ver}_all.deb"
 curl -fsSL "http://deb.debian.org/debian/pool/main/r/rustc/$rust_src_deb" \
 	-o "$keyring_dir/rust-src.deb"
 
+# Create a local apt repo on the host with rust-src.deb so sbuild's apt
+# resolver can find rust-src:riscv64 in the package lists.
+local_repo="$keyring_dir/local-repo"
+mkdir -p "$local_repo"
+cp "$keyring_dir/rust-src.deb" "$local_repo/"
+# Generate Packages file using dpkg-scanpackages (available on host)
+( cd "$local_repo" && dpkg-scanpackages . > Packages 2>/dev/null )
+gzip -kf "$local_repo/Packages"
+
 hook_dir=$(mktemp -d)
 chmod 755 "$hook_dir"
-# Setup hook: copy rust-src.deb into the chroot (runs on host, before apt).
+# Setup hook: copy rust-src.deb + local repo into the chroot.
 cat > "$hook_dir/setup10.sh" << HOOK
 #!/bin/sh
 set -e
 chroot_dir="\$1"
+# Copy the .deb into the chroot
 cp "$keyring_dir/rust-src.deb" "\$chroot_dir/rust-src.deb"
+# Copy the local apt repo into the chroot
+mkdir -p "\$chroot_dir/local-repo"
+cp "$local_repo"/* "\$chroot_dir/local-repo/"
+# Add the local repo to apt sources
+mkdir -p "\$chroot_dir/etc/apt/sources.list.d"
+echo "deb [trusted=yes] file:///local-repo ./" > "\$chroot_dir/etc/apt/sources.list.d/local.list"
 HOOK
 chmod 755 "$hook_dir/setup10.sh"
 # Customize hook: install rust-src inside the chroot (runs on host, after apt).
