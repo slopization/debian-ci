@@ -68,6 +68,7 @@ curl -fsSL "http://deb.debian.org/debian/pool/main/r/rustc/$rust_src_deb" \
 	-o "$keyring_dir/rust-src.deb"
 
 hook_dir=$(mktemp -d)
+chmod 755 "$hook_dir"
 # Setup hook: copy rust-src.deb into the chroot (runs on host, before apt).
 cat > "$hook_dir/setup10.sh" << HOOK
 #!/bin/sh
@@ -75,7 +76,7 @@ set -e
 chroot_dir="\$1"
 cp "$keyring_dir/rust-src.deb" "\$chroot_dir/rust-src.deb"
 HOOK
-chmod +x "$hook_dir/setup10.sh"
+chmod 755 "$hook_dir/setup10.sh"
 # Customize hook: install rust-src inside the chroot (runs on host, after apt).
 cat > "$hook_dir/customize10.sh" << HOOK
 #!/bin/sh
@@ -86,7 +87,7 @@ if [ -f "\$chroot_dir/rust-src.deb" ]; then
 	rm -f "\$chroot_dir/rust-src.deb"
 fi
 HOOK
-chmod +x "$hook_dir/customize10.sh"
+chmod 755 "$hook_dir/customize10.sh"
 
 mmdebstrap --variant=buildd --keyring "$keyring_dir/usr/share/keyrings/debian-archive-keyring.gpg" \
 	--hook-dir="$hook_dir" \
