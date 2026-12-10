@@ -56,12 +56,40 @@ package=$(curl -fsSL "$index" | grep -oE 'debian-archive-keyring_[^"<>]+_all\.de
 curl -fsSL "$index$package" -o "$keyring_dir/keyring.deb"
 dpkg-deb -x "$keyring_dir/keyring.deb" "$keyring_dir"
 # sbuild's apt resolver cannot map Architecture:all build dependencies
-# (e.g. rust-src) to the cross-build target arch. The sbuild-cross-resolver
-# would handle this, but it is skipped when apt-utils is missing from the
-# chroot. Fix: pre-install apt-utils via mmdebstrap --include so the
-# cross-resolver activates and can resolve rust-src:riscv64 → rust-src:all.
+# (e.g. rust-src) to the cross-build target arch. The chroot's apt sources
+# only fetch riscv64+amd64 Packages, never all. Fix: download rust-src.deb
+# pinned to the dist rustc version, copy it into the chroot via a setup
+# hook, and install it with chroot dpkg -i in a customize hook.
+rustc_ver=$(curl -fsSL "http://deb.debian.org/debian/dists/$suite/main/binary-amd64/Packages.gz" \
+	| gunzip | grep -A2 "^Package: rustc$" | grep "^Version:" | awk '{print $2}')
+[[ -n "$rustc_ver" ]] || die "cannot locate rustc version in $suite"
+rust_src_deb="rust-src_${rustc_ver}_all.deb"
+curl -fsSL "http://deb.debian.org/debian/pool/main/r/rustc/$rust_src_deb" \
+	-o "$keyring_dir/rust-src.deb"
+
+hook_dir=$(mktemp -d)
+# Setup hook: copy rust-src.deb into the chroot (runs on host, before apt).
+cat > "$hook_dir/setup10.sh" << HOOK
+#!/bin/sh
+set -e
+chroot_dir="\$1"
+cp "$keyring_dir/rust-src.deb" "\$chroot_dir/rust-src.deb"
+HOOK
+chmod +x "$hook_dir/setup10.sh"
+# Customize hook: install rust-src inside the chroot (runs on host, after apt).
+cat > "$hook_dir/customize10.sh" << HOOK
+#!/bin/sh
+set -e
+chroot_dir="\$1"
+if [ -f "\$chroot_dir/rust-src.deb" ]; then
+	chroot "\$chroot_dir" dpkg -i /rust-src.deb
+	rm -f "\$chroot_dir/rust-src.deb"
+fi
+HOOK
+chmod +x "$hook_dir/customize10.sh"
+
 mmdebstrap --variant=buildd --keyring "$keyring_dir/usr/share/keyrings/debian-archive-keyring.gpg" \
-	--include=apt-utils \
+	--hook-dir="$hook_dir" \
 	"$suite" "$chroot" http://deb.debian.org/debian
 
 # Keep the chroot native; --arch would set BOTH build and host architectures.
