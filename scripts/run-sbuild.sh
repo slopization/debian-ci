@@ -56,21 +56,12 @@ package=$(curl -fsSL "$index" | grep -oE 'debian-archive-keyring_[^"<>]+_all\.de
 curl -fsSL "$index$package" -o "$keyring_dir/keyring.deb"
 dpkg-deb -x "$keyring_dir/keyring.deb" "$keyring_dir"
 # sbuild's apt resolver cannot map Architecture:all build dependencies
-# (e.g. rust-src) to the cross-build target arch. Download rust-src and
-# pre-install it in the chroot via --include with the file-mirror-automount
-# hook so the .deb path is accessible inside the chroot.
-# Pin rust-src to the same version as rustc to avoid std-source / compiler
-# mismatches (the pool contains newer rust-src than the dist's rustc).
-rustc_ver=$(curl -fsSL "http://deb.debian.org/debian/dists/$suite/main/binary-amd64/Packages.gz" \
-	| gunzip | grep -A2 "^Package: rustc$" | grep "^Version:" | awk '{print $2}')
-[[ -n "$rustc_ver" ]] || die "cannot locate rustc version in $suite"
-rust_src_deb="rust-src_${rustc_ver}_all.deb"
-curl -fsSL "http://deb.debian.org/debian/pool/main/r/rustc/$rust_src_deb" \
-	-o "$keyring_dir/rust-src.deb"
-
+# (e.g. rust-src) to the cross-build target arch. The sbuild-cross-resolver
+# would handle this, but it is skipped when apt-utils is missing from the
+# chroot. Fix: pre-install apt-utils via mmdebstrap --include so the
+# cross-resolver activates and can resolve rust-src:riscv64 → rust-src:all.
 mmdebstrap --variant=buildd --keyring "$keyring_dir/usr/share/keyrings/debian-archive-keyring.gpg" \
-	--hook-dir=/usr/share/mmdebstrap/hooks/file-mirror-automount \
-	--include="$keyring_dir/rust-src.deb" \
+	--include=apt-utils \
 	"$suite" "$chroot" http://deb.debian.org/debian
 
 # Keep the chroot native; --arch would set BOTH build and host architectures.
