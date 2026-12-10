@@ -59,9 +59,12 @@ dpkg-deb -x "$keyring_dir/keyring.deb" "$keyring_dir"
 # (e.g. rust-src) to the cross-build target arch. Download rust-src and
 # pre-install it in the chroot via --include with the file-mirror-automount
 # hook so the .deb path is accessible inside the chroot.
-rust_src_deb=$(curl -fsSL "http://deb.debian.org/debian/pool/main/r/rustc/" \
-	| grep -oE 'rust-src_[^"<>]+_all\.deb' | sort -uV | tail -n 1)
-[[ -n "$rust_src_deb" ]] || die "cannot locate rust-src package"
+# Pin rust-src to the same version as rustc to avoid std-source / compiler
+# mismatches (the pool contains newer rust-src than the dist's rustc).
+rustc_ver=$(curl -fsSL "http://deb.debian.org/debian/dists/$suite/main/binary-amd64/Packages.gz" \
+	| gunzip | grep -A2 "^Package: rustc$" | grep "^Version:" | awk '{print $2}')
+[[ -n "$rustc_ver" ]] || die "cannot locate rustc version in $suite"
+rust_src_deb="rust-src_${rustc_ver}_all.deb"
 curl -fsSL "http://deb.debian.org/debian/pool/main/r/rustc/$rust_src_deb" \
 	-o "$keyring_dir/rust-src.deb"
 
